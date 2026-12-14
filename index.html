@@ -25,21 +25,34 @@
     </a-entity>
 
     <!-- ===== SCÉNA: sem patří objekty aplikace (ukázku nahraďte) ===== -->
-    <a-sky color="#a9d8ff"></a-sky>
-    <a-plane rotation="-90 0 0" width="20" height="20" color="#7bb661"></a-plane>
+    <!-- Obloha a vodní hladina v retro stylu Cuphead -->
+    <a-sky color="#F4E4BC"></a-sky>
+    <a-plane id="voda" rotation="-90 0 0" position="0 0 0" width="40" height="40" color="#3B8C88" material="roughness: 1"></a-plane>
 
-    <!-- Namiř paprskem z ruky a štípni prsty (na PC klik myší) -->
-    <a-box class="clickable" zmen-barvu position="0 1.5 -2.5" color="#e74c3c"></a-box>
+    <!-- Dřevěná paluba pod hráčem a stojánek pro tašku -->
+    <a-box position="0 0.02 0" width="1.4" height="0.06" depth="1.4" color="#7A4928"></a-box>
+    <a-box position="0.35 0.36 -0.45" width="0.22" height="0.68" depth="0.22" color="#5C361E"></a-box>
 
-    <!-- Stůl s objekty na dosah ruky -->
-    <a-box position="0 0.4 -0.55" width="1" height="0.8" depth="0.4" color="#8d6e63"></a-box>
-    <!-- Chyť rukou -->
-    <a-sphere grabbable zmen-barvu="udalost: uchopeno" position="-0.2 0.9 -0.5" radius="0.07" color="#3498db"></a-sphere>
-    <!-- Tlačítko: zmáčkni ukazováčkem (na PC klik myší) -->
-    <a-cylinder position="0.2 0.81 -0.5" radius="0.075" height="0.02" color="#444"></a-cylinder>
-    <a-cylinder tlacitko zmen-barvu="udalost: dotyk" position="0.2 0.835 -0.5" radius="0.06" height="0.03" color="#f1c40f"></a-cylinder>
+    <!-- Taška s nekonečným počtem harpun (na dosah ruky vpravo) -->
+    <a-entity id="taska" class="clickable" harpoon-bag position="0.35 0.82 -0.45">
+      <a-cylinder radius="0.11" height="0.24" color="#8C5230"></a-cylinder>
+      <a-torus radius="0.11" radius-tubular="0.015" rotation="90 0 0" position="0 0.11 0" color="#FFF3D6"></a-torus>
+      <a-box position="0 0.03 0.11" width="0.06" height="0.05" depth="0.02" color="#F2B84B"></a-box>
+    </a-entity>
 
-    <a-text value="Ahoj VR!" position="0 2.4 -2.5" align="center" width="4" color="#222"></a-text>
+    <!-- Tabule dvouminutového odpočtu a počtu ulovených žraloků -->
+    <a-entity id="tabule" hunt-timer="delka: 120" position="0 2.2 -4">
+      <a-box position="0 0 -0.02" width="2.52" height="0.92" depth="0.06" color="#FFF3D6"></a-box>
+      <a-box width="2.4" height="0.8" depth="0.08" color="#2B2D42"></a-box>
+      <a-text id="text-cas" value="LIMIT: 02:00" position="0 0.16 0.05" align="center" width="4" color="#FFF3D6"></a-text>
+      <a-text id="text-skore" value="ULOVENO: 0" position="0 -0.15 0.05" align="center" width="4" color="#F2B84B"></a-text>
+    </a-entity>
+
+    <!-- Kreslení žraloci plovoucí na hladině před hráčem -->
+    <a-entity class="clickable" shark-swim="rychlost: 1.2; rozsahX: 2.8; smer: 1; hloubkaZ: -2.6" position="-2 0.2 -2.6"></a-entity>
+    <a-entity class="clickable" shark-swim="rychlost: 1.6; rozsahX: 3.1; smer: -1; hloubkaZ: -3.3" position="2.2 0.2 -3.3"></a-entity>
+    <a-entity class="clickable" shark-swim="rychlost: 1.9; rozsahX: 3.3; smer: 1; hloubkaZ: -4.0" position="-1 0.2 -4.0"></a-entity>
+    <a-entity class="clickable" shark-swim="rychlost: 1.4; rozsahX: 3.4; smer: -1; hloubkaZ: -4.7" position="1.5 0.2 -4.7"></a-entity>
 
   </a-scene>
 </body>
