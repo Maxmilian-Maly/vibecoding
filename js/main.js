@@ -6,6 +6,8 @@
 var _tmpAB = new THREE.Vector3();
 var _tmpAP = new THREE.Vector3();
 var _tmpNej = new THREE.Vector3();
+var _tmpRozdil = new THREE.Vector3();
+var _tmpSmer = new THREE.Vector3();
 var _osaDopredu = new THREE.Vector3(0, 0, -1);
 
 // Vrátí komponentu časomíry na tabuli.
@@ -29,6 +31,55 @@ function vzdalenostBodOdUsecky(p, a, b) {
   var t = Math.max(0, Math.min(1, _tmpAP.dot(_tmpAB) / delka2));
   _tmpNej.copy(a).addScaledVector(_tmpAB, t);
   return _tmpNej.distanceTo(p);
+}
+
+// Získá světovou pozici dlaně z motion trackingu ruky (kloub 10 = střed dlaně).
+function zjistiPoziciDlani(ruka, harpunaEl, cil) {
+  var ovladani = ruka && ruka.components && ruka.components['hand-tracking-controls'];
+  var klouby = ovladani && ovladani.hasPoses ? ovladani.jointPoses : null;
+  if (klouby && klouby.length >= 175) {
+    var k = 10 * 16 + 12;
+    if (klouby[k] !== 0 || klouby[k + 1] !== 0 || klouby[k + 2] !== 0) {
+      cil.set(klouby[k], klouby[k + 1], klouby[k + 2]);
+      ruka.object3D.localToWorld(cil);
+      return true;
+    }
+  }
+  harpunaEl.object3D.getWorldPosition(cil);
+  return false;
+}
+
+// Spočítá reálnou rychlost a směr hodu z nejsilnějšího pohybu dlaně těsně před puštěním.
+function spoctiRychlostHodu(historie) {
+  var nejVykon = 0;
+  var nejVektor = new THREE.Vector3(0, 0, 0);
+  if (historie.length < 2) { return nejVektor; }
+
+  var casKonce = historie[historie.length - 1].cas;
+  for (var j = historie.length - 1; j >= 1; j--) {
+    if (casKonce - historie[j].cas > 110) { break; }
+    for (var i = j - 1; i >= 0; i--) {
+      var dtMs = historie[j].cas - historie[i].cas;
+      if (dtMs < 40) { continue; }
+      if (dtMs > 130) { break; }
+      _tmpRozdil.subVectors(historie[j].pos, historie[i].pos).divideScalar(dtMs / 1000);
+      var rychlost = _tmpRozdil.length();
+      if (rychlost > nejVykon) {
+        nejVykon = rychlost;
+        nejVektor.copy(_tmpRozdil);
+      }
+    }
+  }
+
+  if (nejVykon === 0) {
+    var prvni = historie[0];
+    var posledni = historie[historie.length - 1];
+    var dtFallback = (posledni.cas - prvni.cas) / 1000;
+    if (dtFallback > 0.015) {
+      nejVektor.subVectors(posledni.pos, prvni.pos).divideScalar(dtFallback);
+    }
+  }
+  return nejVektor;
 }
 
 // Pomocník pro vytvoření primitiva ze slovníku atributů.
@@ -60,20 +111,25 @@ function sestavZraloka(el, barvaTela, barvaBricha) {
   }
 }
 
-// Vytvoří novou pruhovanou harpunu mířící ve směru -Z.
+// Vytvoří novou kreslenou harpunu s dřevěnou násadou, ocelovým hrotem se zpětnými háčky a provazovým okem (-Z dopředu).
 function vytvorHarpunu(scena) {
   var harpuna = document.createElement('a-entity');
-  harpuna.classList.add('clickable');
   harpuna.setAttribute('grabbable', '');
   harpuna.setAttribute('harpoon-throw', '');
-  harpuna.setAttribute('position', '0.35 0.95 -0.45');
-  harpuna.setAttribute('rotation', '55 0 0');
+  harpuna.setAttribute('position', '0.35 0.96 -0.45');
+  harpuna.setAttribute('rotation', '62 0 0');
 
   var casti = [
-    ['a-cylinder', { radius: 0.03, height: 0.22, rotation: '90 0 0', position: '0 0 0.14', color: '#D94E41' }],
-    ['a-cylinder', { radius: 0.032, height: 0.14, rotation: '90 0 0', position: '0 0 -0.04', color: '#FFF3D6' }],
-    ['a-cylinder', { radius: 0.03, height: 0.1, rotation: '90 0 0', position: '0 0 -0.16', color: '#D94E41' }],
-    ['a-cone', { 'radius-bottom': 0.045, 'radius-top': 0.005, height: 0.14, rotation: '-90 0 0', position: '0 0 -0.28', color: '#7D8597' }]
+    // Dlouhá dřevěná násada a tmavá rukojeť pro uchopení.
+    ['a-cylinder', { radius: 0.018, height: 0.56, rotation: '90 0 0', position: '0 0 0.05', color: '#8C5230' }],
+    ['a-cylinder', { radius: 0.03, height: 0.16, rotation: '90 0 0', position: '0 0 0.06', color: '#2B2D42' }],
+    // Ocelová objímka, hrot harpuny a dva zpětné háčky.
+    ['a-cylinder', { radius: 0.024, height: 0.06, rotation: '90 0 0', position: '0 0 -0.24', color: '#5C677D' }],
+    ['a-cone', { 'radius-bottom': 0.044, 'radius-top': 0.004, height: 0.16, rotation: '-90 0 0', position: '0 0 -0.34', color: '#B8C4D4' }],
+    ['a-cone', { 'radius-bottom': 0.018, 'radius-top': 0.003, height: 0.11, rotation: '90 -30 0', position: '-0.036 0 -0.28', color: '#9AA5B4' }],
+    ['a-cone', { 'radius-bottom': 0.018, 'radius-top': 0.003, height: 0.11, rotation: '90 30 0', position: '0.036 0 -0.28', color: '#9AA5B4' }],
+    // Krémové provazové očko na konci násady.
+    ['a-torus', { radius: 0.032, 'radius-tubular': 0.008, rotation: '0 90 0', position: '0 0 0.34', color: '#FFF3D6' }]
   ];
   for (var i = 0; i < casti.length; i++) {
     pridejCast(harpuna, casti[i][0], casti[i][1]);
@@ -176,7 +232,7 @@ AFRAME.registerComponent('shark-swim', {
         this.el.object3D.rotation.y = this.smer > 0 ? 0 : Math.PI;
         this.zivy = true;
         this.el.object3D.visible = true;
-        this.el.classList.add('clickable');
+        if (!veBrylich(this.el.sceneEl)) { this.el.classList.add('clickable'); }
       }
       return;
     }
@@ -190,7 +246,7 @@ AFRAME.registerComponent('shark-swim', {
   }
 });
 
-// Nekonečná zásoba harpun v tašce: podporuje fyzické uchopení i kliknutí/paprsek.
+// Nekonečná zásoba harpun v tašce: ve VR čistě fyzické chycení a hod rukou, na PC kliknutí myší.
 AFRAME.registerComponent('harpoon-bag', {
   init: function () {
     var self = this;
@@ -207,12 +263,34 @@ AFRAME.registerComponent('harpoon-bag', {
 
     this.doplnHarpunu();
 
-    // Kliknutí v paprskovém nebo desktopovém režimu: vezme harpunu nebo ji hodí na cíl.
+    // Ve VR vypne paprskové klikání na tašku a žraloky, aby se harpuny braly a házely reálně rukou.
+    this.nastavVrRezim = function (vBrylich) {
+      var zraloci = scena.querySelectorAll('[shark-swim]');
+      if (vBrylich) {
+        self.el.classList.remove('clickable');
+        if (self.voda) { self.voda.classList.remove('clickable'); }
+        for (var i = 0; i < zraloci.length; i++) { zraloci[i].classList.remove('clickable'); }
+        if (self.nesena && self.nesena.parentNode) {
+          self.nesena.parentNode.removeChild(self.nesena);
+          self.nesena = null;
+        }
+      } else if (!self.konec) {
+        self.el.classList.add('clickable');
+        for (var j = 0; j < zraloci.length; j++) {
+          var kom = zraloci[j].components['shark-swim'];
+          if (!kom || kom.jeZivy()) { zraloci[j].classList.add('clickable'); }
+        }
+      }
+    };
+    scena.addEventListener('enter-vr', function () { self.nastavVrRezim(true); });
+    scena.addEventListener('exit-vr', function () { self.nastavVrRezim(false); });
+
+    // Záložní ovládání kliknutím myší pouze na PC (mimo VR).
     this.onSceneClick = function (evt) {
-      if (self.konec || !jeLovAktivni(scena)) { return; }
+      if (self.konec || veBrylich(scena) || !jeLovAktivni(scena)) { return; }
       var cil = evt.target;
       if (!self.nesena) {
-        if (cil === self.el || self.el.contains(cil) || cil === self.pripravena) {
+        if (cil === self.el || self.el.contains(cil)) {
           self.vezmiKliknutim();
         }
         return;
@@ -226,7 +304,7 @@ AFRAME.registerComponent('harpoon-bag', {
     };
     scena.addEventListener('click', this.onSceneClick);
 
-    // Na PC umožní hod i při kliknutí mimo žraloka (např. do oblohy), bez zásahu při otáčení pohledu.
+    // Na PC umožní hod i při kliknutí mimo žraloka, bez zásahu při otáčení pohledu tažením.
     this.onCanvasReady = function () {
       var platno = scena.canvas;
       if (!platno) { return; }
@@ -303,11 +381,6 @@ AFRAME.registerComponent('harpoon-bag', {
     if (evt.detail && evt.detail.intersection && evt.detail.intersection.point) {
       return evt.detail.intersection.point.clone();
     }
-    var cursorEl = evt.detail && evt.detail.cursorEl;
-    var ray = cursorEl && cursorEl.components && cursorEl.components.raycaster;
-    if (ray && ray.intersections && ray.intersections[0]) {
-      return ray.intersections[0].point.clone();
-    }
     if (zralokEl) {
       return zralokEl.object3D.getWorldPosition(new THREE.Vector3());
     }
@@ -323,7 +396,7 @@ AFRAME.registerComponent('harpoon-bag', {
       -((klientY - rect.top) / rect.height) * 2 + 1
     );
     this.raycasterMys.setFromCamera(ndc, cam);
-    var bod = this.raycasterMys.ray.origin.clone().addScaledVector(this.raycasterMys.ray.direction, 8);
+    var bod = this.raycasterMys.ray.origin.clone().addScaledVector(this.raycasterMys.ray.direction, 7);
     this.hodNesenuNaBod(bod);
   },
   hodNesenuNaBod: function (bod) {
@@ -334,21 +407,26 @@ AFRAME.registerComponent('harpoon-bag', {
     var komp = harpuna.components['harpoon-throw'];
     if (komp) {
       var start = harpuna.object3D.getWorldPosition(new THREE.Vector3());
-      var smer = bod.sub(start);
-      komp.vystrel(smer, 15);
+      var vzdalenost = start.distanceTo(bod);
+      var vektor = bod.sub(start).normalize().multiplyScalar(14);
+      // Mírný nadhoz pro kompenzaci gravitace při kliknutí myší na PC.
+      vektor.y += Math.min(2.8, vzdalenost * 0.35);
+      komp.hodVektorem(vektor, true);
     }
   }
 });
 
-// Let vržené harpuny, sledování švihu ruky a detekce zásahu žraloka.
+// Reálný hod harpuny podle motion trackingu dlaně, pád s gravitací a detekce zásahu žraloka.
 AFRAME.registerComponent('harpoon-throw', {
   init: function () {
     var self = this;
     var el = this.el;
     this.stav = 'v-tasce'; // v-tasce | v-ruce | pripravena | leti
+    this.ruka = null;
     this.historiePozic = [];
-    this.smerLetu = new THREE.Vector3(0, 0, -1);
-    this.rychlost = 14;
+    this.vektorRychlosti = new THREE.Vector3(0, 0, 0);
+    this.otacetPoDraze = true;
+    this.aktivniZasah = false;
     this.dobaLetu = 0;
     this.predchoziPozice = new THREE.Vector3();
     this.tmpPos = new THREE.Vector3();
@@ -358,51 +436,48 @@ AFRAME.registerComponent('harpoon-throw', {
     this.kamera = el.sceneEl.querySelector('#kamera');
 
     // Fyzické chycení harpuny rukou ve VR (událost z js/interakce.js).
-    this.onUchopeno = function () {
+    this.onUchopeno = function (evt) {
       if (self.stav === 'leti') { return; }
       self.stav = 'v-ruce';
+      self.ruka = evt.detail && evt.detail.ruka ? evt.detail.ruka : null;
       self.historiePozic = [];
-      el.classList.remove('clickable');
+      zjistiPoziciDlani(self.ruka, el, self.tmpPos);
+      self.historiePozic.push({ pos: self.tmpPos.clone(), cas: performance.now() });
+
       var taska = el.sceneEl.querySelector('#taska');
       if (taska && taska.components['harpoon-bag']) {
         taska.components['harpoon-bag'].onHarpunaVzata(el);
       }
     };
 
-    // Puštění harpuny rukou ve VR: spočítá směr hodu ze švihu a vystřelí.
+    // Puštění harpuny: bez švihu jen spadne gravitací, při švihu letí po dráze pohybu dlaně.
     this.onPusteno = function () {
       if (self.stav !== 'v-ruce') { return; }
-      if (!jeLovAktivni(el.sceneEl)) {
-        self.smaz();
-        return;
-      }
       var startPos = el.object3D.getWorldPosition(new THREE.Vector3());
+      var startQuat = el.object3D.getWorldQuaternion(new THREE.Quaternion());
       if (el.object3D.parent !== el.sceneEl.object3D) {
         el.sceneEl.object3D.attach(el.object3D);
       }
       el.object3D.position.copy(startPos);
+      el.object3D.quaternion.copy(startQuat);
 
-      var smer = null;
-      var rychlostHodu = 13;
-      if (self.historiePozic.length >= 2) {
-        var prvni = self.historiePozic[0];
-        var posledni = self.historiePozic[self.historiePozic.length - 1];
-        var dtHist = (posledni.cas - prvni.cas) / 1000;
-        if (dtHist > 0.015) {
-          var rozdil = posledni.pos.clone().sub(prvni.pos);
-          var rychlostRuky = rozdil.length() / dtHist;
-          if (rychlostRuky >= 0.45) {
-            smer = rozdil.normalize();
-            rychlostHodu = Math.min(18, Math.max(10, rychlostRuky * 3.2));
-          }
-        }
+      if (!jeLovAktivni(el.sceneEl)) {
+        self.smaz();
+        return;
       }
-      if (!smer && self.kamera) {
-        smer = new THREE.Vector3(0, 0, -1).applyQuaternion(
-          self.kamera.object3D.getWorldQuaternion(new THREE.Quaternion())
-        );
+
+      var vektorDlani = spoctiRychlostHodu(self.historiePozic);
+      var rychlostDlani = vektorDlani.length();
+      self.ruka = null;
+
+      if (rychlostDlani >= 0.75) {
+        var rychlostHodu = Math.min(18, rychlostDlani * 3.0);
+        vektorDlani.normalize().multiplyScalar(rychlostHodu);
+        self.hodVektorem(vektorDlani, true);
+      } else {
+        // Hráč harpunu jen pustil bez hodu: nevystřelí se, jen reálně spadne dolů.
+        self.hodVektorem(vektorDlani, false);
       }
-      self.vystrel(smer || new THREE.Vector3(0, 0, -1), rychlostHodu);
     };
 
     el.addEventListener('uchopeno', this.onUchopeno);
@@ -411,21 +486,22 @@ AFRAME.registerComponent('harpoon-throw', {
   nastavPripravenou: function () {
     this.stav = 'pripravena';
     this.el.removeAttribute('grabbable');
-    this.el.classList.remove('clickable');
   },
-  vystrel: function (smer, rychlost) {
+  hodVektorem: function (vektor, jeHod) {
     if (!jeLovAktivni(this.el.sceneEl)) {
       this.smaz();
       return;
     }
     this.stav = 'leti';
     this.dobaLetu = 0;
-    this.rychlost = rychlost || 14;
-    this.smerLetu.copy(smer).normalize();
-    if (this.smerLetu.lengthSq() === 0) { this.smerLetu.set(0, 0, -1); }
+    this.vektorRychlosti.copy(vektor);
+    this.otacetPoDraze = !!jeHod;
+    this.aktivniZasah = !!jeHod;
     this.el.removeAttribute('grabbable');
-    this.el.classList.remove('clickable');
-    this.el.object3D.quaternion.setFromUnitVectors(_osaDopredu, this.smerLetu);
+    if (jeHod && this.vektorRychlosti.lengthSq() > 0.01) {
+      _tmpSmer.copy(this.vektorRychlosti).normalize();
+      this.el.object3D.quaternion.setFromUnitVectors(_osaDopredu, _tmpSmer);
+    }
   },
   smaz: function () {
     if (this.el.parentNode) {
@@ -434,9 +510,10 @@ AFRAME.registerComponent('harpoon-throw', {
   },
   tick: function (t, dt) {
     if (this.stav === 'v-ruce') {
-      this.el.object3D.getWorldPosition(this.tmpPos);
-      this.historiePozic.push({ pos: this.tmpPos.clone(), cas: t });
-      while (this.historiePozic.length > 2 && t - this.historiePozic[0].cas > 140) {
+      zjistiPoziciDlani(this.ruka, this.el, this.tmpPos);
+      this.historiePozic.push({ pos: this.tmpPos.clone(), cas: performance.now() });
+      var ted = this.historiePozic[this.historiePozic.length - 1].cas;
+      while (this.historiePozic.length > 2 && ted - this.historiePozic[0].cas > 200) {
         this.historiePozic.shift();
       }
       return;
@@ -456,28 +533,38 @@ AFRAME.registerComponent('harpoon-throw', {
     this.predchoziPozice.copy(this.el.object3D.position);
     var krok = Math.min(dt, 50) / 1000;
     this.dobaLetu += krok;
-    this.el.object3D.position.addScaledVector(this.smerLetu, this.rychlost * krok);
 
-    // Zkontroluje zásah živých žraloků podél dráhy harpuny (střed i špička).
-    var konecSpicky = this.tmpPos.copy(this.el.object3D.position).addScaledVector(this.smerLetu, 0.25);
-    var zraloci = this.el.sceneEl.querySelectorAll('[shark-swim]');
-    for (var i = 0; i < zraloci.length; i++) {
-      var zralokEl = zraloci[i];
-      var zralok = zralokEl.components['shark-swim'];
-      if (!zralok || !zralok.jeZivy()) { continue; }
-      zralokEl.object3D.getWorldPosition(this.tmpZralokPos);
-      var vzdalenost = vzdalenostBodOdUsecky(this.tmpZralokPos, this.predchoziPozice, konecSpicky);
-      if (vzdalenost <= zralok.data.polomerZasahu) {
-        if (zralok.zasazen() && jeLovAktivni(this.el.sceneEl)) {
-          var casovac = vratCasovac(this.el.sceneEl);
-          if (casovac) { casovac.pridejBod(); }
+    // Působení gravitace a pohyb harpuny po balistické křivce.
+    this.vektorRychlosti.y -= 9.8 * krok;
+    this.el.object3D.position.addScaledVector(this.vektorRychlosti, krok);
+
+    if (this.otacetPoDraze && this.vektorRychlosti.lengthSq() > 0.25) {
+      _tmpSmer.copy(this.vektorRychlosti).normalize();
+      this.el.object3D.quaternion.setFromUnitVectors(_osaDopredu, _tmpSmer);
+    }
+
+    if (this.aktivniZasah) {
+      _tmpSmer.copy(_osaDopredu).applyQuaternion(this.el.object3D.quaternion);
+      var konecSpicky = this.tmpPos.copy(this.el.object3D.position).addScaledVector(_tmpSmer, 0.3);
+      var zraloci = this.el.sceneEl.querySelectorAll('[shark-swim]');
+      for (var i = 0; i < zraloci.length; i++) {
+        var zralokEl = zraloci[i];
+        var zralok = zralokEl.components['shark-swim'];
+        if (!zralok || !zralok.jeZivy()) { continue; }
+        zralokEl.object3D.getWorldPosition(this.tmpZralokPos);
+        var vzdalenost = vzdalenostBodOdUsecky(this.tmpZralokPos, this.predchoziPozice, konecSpicky);
+        if (vzdalenost <= zralok.data.polomerZasahu) {
+          if (zralok.zasazen() && jeLovAktivni(this.el.sceneEl)) {
+            var casovac = vratCasovac(this.el.sceneEl);
+            if (casovac) { casovac.pridejBod(); }
+          }
+          this.smaz();
+          return;
         }
-        this.smaz();
-        return;
       }
     }
 
-    if (this.dobaLetu > 2.5 || this.el.object3D.position.y < -0.5 || this.el.object3D.position.length() > 25) {
+    if (this.dobaLetu > 3.5 || this.el.object3D.position.y < -0.35 || this.el.object3D.position.length() > 25) {
       this.smaz();
     }
   }
